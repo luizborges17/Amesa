@@ -1,46 +1,41 @@
 # Amesa — Trattoria Oliva
 
-Plataforma de cardápios para vários restaurantes, em português do Brasil, com React, Vite, Supabase e model-viewer. A seleção de cada restaurante fica no navegador e o cliente mostra o resumo ao garçom.
+Plataforma de cardápios para vários restaurantes, em português do Brasil, com React, Vite, Node.js, SQLite e model-viewer. A seleção de cada restaurante fica no navegador e o cliente mostra o resumo ao garçom.
 
 ## Rodar localmente
 
-Use Node.js 22.12 ou superior.
+Use Node.js 22.13 ou superior.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Acesse `http://localhost:5173/`. Com as variáveis do Supabase vazias, o cardápio usa os cinco itens de demonstração e o painel mostra como habilitar a conexão. Para ver a compilação de produção, execute `npm run build` e `npm run preview`.
+Acesse `http://localhost:5173/`. Na primeira inicialização, o servidor cria `.amesa/amesa.sqlite` com os restaurantes, pratos e contas fictícias. O arquivo guarda também as alterações e mídias enviadas e fica fora do Git. Para usar outro diretório, defina `AMESA_DATA_DIR` no ambiente do processo. Para conferir a compilação, execute `npm run build` e `npm run preview`.
 
-## Habilitar o Supabase e o painel
+## Contas de demonstração
 
-1. No SQL Editor do Supabase, aplique a [migração inicial](supabase/migrations/202612090001_cardapio.sql) e depois a [migração de restaurantes](supabase/migrations/202612110001_restaurantes.sql). Se a inicial já foi aplicada, execute apenas a nova. Os pratos existentes passam para `/oliva` e os administradores anteriores mantêm acesso apenas a esse cardápio até o master cadastrar um responsável para ele. O [seed opcional](supabase/seed.sql) insere cinco pratos publicados e um rascunho.
-2. Em **Authentication → Users**, crie ou reutilize sua conta confirmada com e-mail e senha. Copie seu UUID e autorize a conta como master no SQL Editor.
+| Conta | Painel | E-mail | Senha |
+| --- | --- | --- | --- |
+| Master | `/admin` | `master@amesa.test` | `Master@Amesa26` |
+| Trattoria Oliva | `/oliva/admin` | `oliva@amesa.test` | `Oliva@Amesa26` |
+| Forno da Vila | `/forno/admin` | `forno@amesa.test` | `Forno@Amesa26` |
 
-   ```sql
-   insert into public.master_admins (user_id)
-   values ('UUID-DO-USUARIO')
-   on conflict do nothing;
-   ```
-
-3. Copie [.env.example](.env.example) para `.env.local`. Informe a URL do projeto em `VITE_SUPABASE_URL` e a chave pública (publishable ou anon legada) em `VITE_SUPABASE_PUBLISHABLE_KEY`. Use somente a chave pública no Vite. Reinicie o servidor.
-4. Em **Authentication → URL Configuration**, adicione os retornos dos painéis de cada restaurante. Para desenvolvimento, use `http://localhost:5173/*/admin`. Para o domínio indicado, use `https://amesa.lfborgesrp1.workers.dev/*/admin`. Mantenha o login por e-mail e cadastro habilitados para o primeiro acesso dos responsáveis. Configure SMTP para enviar links a endereços de clientes e mantenha os templates de e-mail com `{{ .ConfirmationURL }}`. [Login por link do Supabase](https://supabase.com/docs/guides/auth/auth-email-passwordless).
-5. Entre em `http://localhost:5173/admin` com sua conta master. Escolha **Cadastrar restaurante** e informe nome, caminho e e-mail do responsável. Por exemplo, o caminho `restaurante-a` abre o cardápio em `/restaurante-a` e o painel em `/restaurante-a/admin`. Compartilhe a URL do painel com o responsável, que entra por um link enviado ao e-mail cadastrado.
+Os cardápios públicos estão em `/oliva` e `/forno`. Para trocar de conta no mesmo navegador, clique em **Sair** ou use perfis separados. No painel master, informe nome, caminho, e-mail e senha do responsável ao cadastrar um restaurante. Os acessos acima são exclusivos da demonstração local.
 
 Use **Editar** no painel master para mudar o responsável ou a situação. Inativar ou suspender retira o cardápio do ar e bloqueia a edição pelo responsável. Reativar retoma a publicação anterior. Excluir o restaurante apaga seu cardápio, incluindo os rascunhos. Alterar o caminho exige atualizar os QR codes impressos.
 
-O visitante só lê pratos publicados de restaurantes ativos. O responsável confirmado lê e altera somente o cardápio atribuído a ele. Para testar, cadastre dois restaurantes com responsáveis diferentes e use perfis de navegador separados. Confira que cada responsável só edita o seu cardápio, que a conta master gerencia os restaurantes em `/admin` e que a suspensão retira o cardápio da página pública. [RLS do Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security).
+O servidor verifica a sessão e o restaurante em cada operação administrativa. O visitante só recebe pratos publicados de restaurantes ativos. O responsável lê e altera somente o cardápio atribuído à sua conta.
 
 ## Fotos e realidade aumentada
 
 No cadastro de um prato, envie uma foto de capa e até 16 fotos adicionais em JPEG, PNG ou WebP. As fotos adicionais aparecem em **Mais fotos** e também servem como referência para fotogrametria. Para publicar RA, produza o modelo em uma ferramenta externa, envie GLB para Android e USDZ para iPhone e informe o diâmetro real. O painel guarda as fotos e publica os modelos enviados. A conversão automática de fotos em 3D não faz parte desta versão.
 
-Os arquivos enviados podem ter até 20 MB cada. A mídia do cardápio está em um bucket público para acesso pelos visualizadores de RA. Arquivos já enviados podem continuar acessíveis por link direto após ocultar um prato, suspender ou excluir um restaurante. A remoção definitiva de arquivos órfãos é feita pelo painel de Storage do Supabase. Também é possível informar links HTTPS externos ou caminhos da aplicação, como `/fotos/carbonara.webp`. [Buckets do Supabase](https://supabase.com/docs/guides/storage/buckets/fundamentals).
+Os arquivos enviados podem ter até 20 MB cada e somar até 80 MB por envio. O SQLite armazena os arquivos junto ao prato. Quando o prato fica oculto ou o restaurante é suspenso, o servidor bloqueia o acesso público a esses arquivos. Também é possível informar links HTTPS externos ou caminhos da aplicação, como `/fotos/carbonara.webp`.
 
 ## QR code e hospedagem
 
-Publique `dist/` em um host estático HTTPS com fallback de rotas para `index.html`. No Cloudflare Workers, configure `assets.directory = "./dist"` e `assets.not_found_handling = "single-page-application"` para que as rotas abram diretamente. Defina `VITE_MENU_PUBLIC_URL` com a origem pública antes do build ou deixe vazia para usar a origem atual. No cabeçalho de cada cardápio, abra **QR code do cardápio** e baixe o PNG do endereço daquele restaurante. [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/).
+O QR code aponta para o endereço do navegador. No PC local, esse endereço só está disponível no próprio PC. Uma instalação acessível por outros dispositivos precisa servir a interface e a API no mesmo endereço, com Node.js e disco persistente. Publicar apenas `dist/` no Cloudflare Workers não executa a API nem o banco local. Uma implantação inteiramente no Workers requer adaptar o backend para serviços persistentes como D1 e R2.
 
 ## Testar a escala da carbonara
 

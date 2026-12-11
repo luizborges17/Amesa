@@ -22,6 +22,14 @@ function servePilotUsdz(server, directory) {
 
 export default defineConfig({
   plugins: [{
+    name: 'amesa-api',
+    async configureServer(server) {
+      await mountApi(server)
+    },
+    async configurePreviewServer(server) {
+      await mountApi(server)
+    },
+  }, {
     name: 'carbonara-usdz',
     configureServer(server) {
       servePilotUsdz(server, server.config.publicDir)
@@ -31,3 +39,12 @@ export default defineConfig({
     },
   }],
 })
+
+async function mountApi(server) {
+  const [{ default: express }, { api }] = await Promise.all([import('express'), import('./server/api.js')])
+  const app = express().disable('x-powered-by').use('/api', api)
+  server.middlewares.use((req, res, next) => {
+    if (req.url.startsWith('/api/')) app(req, res)
+    else next()
+  })
+}

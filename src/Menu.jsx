@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { ArrowRight, Box, ChefHat, Coffee, CookingPot, IceCreamCone, Plus, QrCode, ShoppingBag, Utensils } from 'lucide-react'
 import { useParams } from 'react-router-dom'
-import { categoryOrder, columns, demo, hasAR, price, restaurantColumns, supabase } from './data'
+import { categoryOrder, hasAR, price } from './data'
+import { request } from './api'
 import { Brand, Modal, Photo, Quantity } from './ui'
 
 const AR = lazy(() => import('./PlateAR'))
@@ -43,60 +44,39 @@ export default function Menu() {
   return <RestaurantMenu key={slug.toLowerCase()} slug={slug.toLowerCase()} />
 }
 
-const demoRestaurant = { id: 'demo', slug: 'oliva', name: 'Trattoria Oliva' }
-
 function RestaurantMenu({ slug }) {
-  const [restaurant, setRestaurant] = useState(supabase ? null : slug === 'oliva' ? demoRestaurant : null)
-  const [unavailable, setUnavailable] = useState(!supabase && slug !== 'oliva')
+  const [menu, setMenu] = useState(undefined)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (!supabase) return
     let active = true
-    supabase.from('restaurants').select(restaurantColumns).eq('slug', slug).eq('status', 'active').maybeSingle()
+    request(`/menus/${encodeURIComponent(slug)}`)
       .then(({ data, error: queryError }) => {
         if (!active) return
         if (queryError) setError(true)
-        else if (!data) setUnavailable(true)
-        else setRestaurant(data)
+        else setMenu(data)
       })
     return () => { active = false }
   }, [slug, attempt])
   if (error) return <p className="page-state" role="alert">Não foi possível abrir o cardápio. <button className="button secondary" onClick={() => { setError(false); setAttempt(n => n + 1) }}>Tentar novamente</button></p>
-  if (unavailable) return <p className="page-state" role="status">Cardápio indisponível.</p>
-  if (!restaurant) return <p className="page-state" role="status">Carregando restaurante…</p>
-  return <MenuContent key={restaurant.id} restaurant={restaurant} />
+  if (menu === null) return <p className="page-state" role="status">Cardápio indisponível.</p>
+  if (!menu) return <p className="page-state" role="status">Carregando restaurante…</p>
+  return <MenuContent key={menu.restaurant.id} {...menu} />
 }
 
-function MenuContent({ restaurant }) {
+function MenuContent({ restaurant, dishes }) {
   const path = `/${restaurant.slug}`
-  const legacy = restaurant.id === 'demo' || restaurant.id === '20000000-0000-4000-8000-000000000001'
+  const legacy = restaurant.id === '20000000-0000-4000-8000-000000000001'
   const key = legacy ? storageKey : `${storageKey}.${restaurant.id}`
   const brand = restaurant.slug === 'oliva' && restaurant.name === 'Trattoria Oliva'
     ? { to: path }
     : { to: path, name: restaurant.name, caption: 'CARDÁPIO' }
-  const [dishes, setDishes] = useState(supabase ? null : demo)
-  const [error, setError] = useState(false)
-  const [attempt, setAttempt] = useState(0)
   const [category, setCategory] = useState(null)
-  const [selection, setSelection] = useState(() => readSelection(key))
+  const [selection, setSelection] = useState(() => {
+    const saved = readSelection(key)
+    return Object.fromEntries(dishes.filter(dish => saved[dish.id]).map(dish => [dish.id, saved[dish.id]]))
+  })
   const [modal, setModal] = useState(null)
-
-  useEffect(() => {
-    if (!supabase) return
-    let active = true
-    supabase.from('dishes').select(columns).eq('restaurant_id', restaurant.id).eq('published', true)
-      .order('sort_order').order('name').then(({ data, error: queryError }) => {
-        if (!active) return
-        if (queryError) setError(true)
-        else {
-          setDishes(data)
-          const available = new Set(data.map(dish => dish.id))
-          setSelection(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => available.has(id))))
-        }
-      })
-    return () => { active = false }
-  }, [attempt, restaurant.id])
 
   useEffect(() => {
     try { localStorage.setItem(key, JSON.stringify(selection)) } catch { /* A seleção continua disponível na sessão. */ }
@@ -112,7 +92,7 @@ function MenuContent({ restaurant }) {
     })
   }
 
-  const items = dishes ?? []
+  const items = dishes
   const featured = items.find(dish => dish.featured)
   const categories = [...new Set(items.map(dish => dish.category))]
     .sort((a, b) => (categoryOrder.includes(a) ? categoryOrder.indexOf(a) : categoryOrder.length)
@@ -159,9 +139,7 @@ function MenuContent({ restaurant }) {
             </button>
           })}
         </div>
-        {!dishes && !error && <p className="page-state" role="status">Carregando cardápio…</p>}
-        {error && <div className="page-state" role="alert">O cardápio está indisponível. <button className="button secondary" onClick={() => { setError(false); setAttempt(value => value + 1) }}>Tentar novamente</button></div>}
-        {dishes && !visible.length && <p className="page-state">Nenhum prato disponível nesta categoria.</p>}
+        {!visible.length && <p className="page-state">Nenhum prato disponível nesta categoria.</p>}
         <div className="dish-grid">
           {visible.map(dish => <article className="dish" key={dish.id}>
             <div className="dish-photo">

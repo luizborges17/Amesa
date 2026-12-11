@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { ArrowLeft, LogOut, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { Login, useSession } from './Auth'
-import { columns, price, restaurantColumns, supabase } from './data'
-import { uploadDishMedia, validateMedia } from './media'
+import { price } from './data'
+import { request, signOut } from './api'
+import { dishFormData, validateMedia } from './media'
 import { Brand, Modal, Photo } from './ui'
 
 const blank = {
@@ -113,6 +114,7 @@ function DishForm({ dish, save, busy, error, cancel }) {
 }
 
 function DishManager({ restaurantId }) {
+  const base = `/restaurants/${restaurantId}/dishes`
   const [rows, setRows] = useState(null)
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -122,7 +124,7 @@ function DishManager({ restaurantId }) {
 
   useEffect(() => {
     let active = true
-    supabase.from('dishes').select(columns).eq('restaurant_id', restaurantId).order('sort_order').order('name').then(({ data, error: queryError }) => {
+    request(base).then(({ data, error: queryError }) => {
       if (!active) return
       if (queryError) {
         setRows([])
@@ -130,22 +132,20 @@ function DishManager({ restaurantId }) {
       } else setRows(data)
     })
     return () => { active = false }
-  }, [version, restaurantId])
+  }, [version, base])
 
-  async function mutate(makeQuery) {
+  async function mutate(path, options) {
     setError('')
     setBusy(true)
     try {
-      const { error: mutationError } = await makeQuery()
+      const { error: mutationError } = await request(path, options)
       if (mutationError) {
-        setError('Não foi possível concluir a alteração. Confira os dados e seu acesso.')
+        setError(mutationError.message)
         return
       }
       setEditing(null)
       setDeleting(null)
       setVersion(previous => previous + 1)
-    } catch (operationError) {
-      setError(operationError.message || 'Não foi possível concluir a alteração.')
     } finally { setBusy(false) }
   }
   function close() {
@@ -172,7 +172,7 @@ function DishManager({ restaurantId }) {
         <span className={dish.published ? 'status published' : 'status'}>{dish.published ? 'Publicado' : 'Oculto'}</span>
         <div className="admin-actions">
           <button type="button" className="button secondary" disabled={busy} onClick={() =>
-            mutate(() => supabase.from('dishes').update({ published: !dish.published }).eq('restaurant_id', restaurantId).eq('id', dish.id).select('id').single())}>{dish.published ? 'Ocultar' : 'Publicar'}</button>
+            mutate(`${base}/${dish.id}`, { method: 'PATCH', body: { published: !dish.published } })}>{dish.published ? 'Ocultar' : 'Publicar'}</button>
           <button type="button" className="icon-button" aria-label={`Editar ${dish.name}`} disabled={busy}
             onClick={() => { setError(''); setEditing(dish) }}><Pencil size={17} /></button>
           <button type="button" className="icon-button danger-text" aria-label={`Excluir ${dish.name}`} disabled={busy}
@@ -181,17 +181,10 @@ function DishManager({ restaurantId }) {
       </li>)}</ul>
     </>}
     {editing && <Modal title={editing.id ? 'Editar prato' : 'Cadastrar prato'} onClose={close}>
-      <DishForm dish={editing} busy={busy} error={error} cancel={close} save={(record, files) => mutate(async () => {
-        const uploaded = await uploadDishMedia(restaurantId, record, files)
-        const table = supabase.from('dishes')
-        const query = editing.id ? table.update(record).eq('restaurant_id', restaurantId).eq('id', editing.id)
-          : table.insert({ ...record, restaurant_id: restaurantId })
-        const result = await query.select('id').single()
-        if (result.error && result.status >= 400 && result.status < 500 && uploaded.length) {
-          await supabase.storage.from('menu-media').remove(uploaded)
-        }
-        return result
-      })} />
+      <DishForm dish={editing} busy={busy} error={error} cancel={close} save={(record, files) =>
+        mutate(editing.id ? `${base}/${editing.id}` : base, {
+          method: editing.id ? 'PUT' : 'POST', body: dishFormData(record, files),
+        })} />
     </Modal>}
     {deleting && <Modal title="Excluir prato" onClose={close}>
       <p>Confirma a exclusão de <strong>{deleting.name}</strong>?</p>
@@ -199,7 +192,7 @@ function DishManager({ restaurantId }) {
       <div className="form-actions">
         <button type="button" className="button secondary" disabled={busy} onClick={close}>Cancelar</button>
         <button type="button" className="button primary" disabled={busy}
-          onClick={() => mutate(() => supabase.from('dishes').delete().eq('restaurant_id', restaurantId).eq('id', deleting.id).select('id').single())}>{busy ? 'Excluindo…' : 'Excluir prato'}</button>
+          onClick={() => mutate(`${base}/${deleting.id}`, { method: 'DELETE' })}>{busy ? 'Excluindo…' : 'Excluir prato'}</button>
       </div>
     </Modal>}
   </>
@@ -214,23 +207,14 @@ function RestaurantAdmin({ slug }) {
   const session = useSession()
   const [access, setAccess] = useState(null)
   const [logoutError, setLogoutError] = useState(false)
-  const userId = session?.user.id
+  const userId = session?.id
   useEffect(() => {
     setAccess(null)
     if (!userId) return
     let active = true
-    async function verify() {
-      const { data: restaurant, error } = await supabase.from('restaurants')
-        .select(restaurantColumns).eq('slug', slug).maybeSingle()
-      if (!active) return
-      if (error || !restaurant || restaurant.status !== 'active') {
-        setAccess({ userId, restaurant, error, allowed: false })
-        return
-      }
-      const result = await supabase.rpc('my_restaurant_access', { target_id: restaurant.id })
-      if (active) setAccess({ userId, restaurant, error: result.error, allowed: result.data === true })
-    }
-    verify()
+    request(`/owner/${encodeURIComponent(slug)}`).then(({ data: restaurant, error }) => {
+      if (active) setAccess({ userId, restaurant, error })
+    })
     return () => { active = false }
   }, [userId, slug])
   const path = `/${slug}`
@@ -242,19 +226,17 @@ function RestaurantAdmin({ slug }) {
         <Link className="button secondary" to={path}><ArrowLeft size={17} /> Cardápio</Link>
         {userId && <button className="button secondary" type="button" onClick={async () => {
           setLogoutError(false)
-          const { error } = await supabase.auth.signOut()
+          const { error } = await signOut()
           if (error) setLogoutError(true)
         }}><LogOut size={17} /> Sair</button>}
       </div>
     </div></header>
     <main className="wrap admin">
       {logoutError && <p className="error" role="alert">Não foi possível sair da conta. Tente novamente.</p>}
-      {!supabase ? <div className="admin-card"><h1>Painel administrativo</h1><p>Configure o Supabase conforme o README para acessar o painel.</p></div> :
-        session === null ? <Login /> :
+      {session === null ? <Login /> :
         !access || access.userId !== userId ? <p role="status">Verificando acesso…</p> :
-        access.error ? <p role="alert" className="error">Não foi possível verificar a autorização. Recarregue a página para tentar novamente.</p> :
-        access.allowed ? <DishManager key={`${userId}:${access.restaurant.id}`} restaurantId={access.restaurant.id} /> :
-        <p className="admin-card" role="alert">O painel está indisponível para este restaurante ou esta conta.</p>}
+        access.error ? <p className="admin-card" role="alert">{access.error.message}</p> :
+        <DishManager key={`${userId}:${access.restaurant.id}`} restaurantId={access.restaurant.id} />}
     </main>
   </>
 }

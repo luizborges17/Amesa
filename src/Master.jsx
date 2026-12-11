@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Login, useSession } from './Auth'
-import { restaurantColumns, restaurantStatuses, supabase } from './data'
+import { restaurantStatuses } from './data'
+import { request, signOut } from './api'
 import { Brand, Modal } from './ui'
 
-const empty = { name: '', slug: '', status: 'active', restaurant_owners: null }
+const empty = { name: '', slug: '', status: 'active', owner_email: '' }
 
 function RestaurantManager() {
   const [restaurants, setRestaurants] = useState(null)
@@ -16,7 +17,7 @@ function RestaurantManager() {
 
   useEffect(() => {
     let active = true
-    supabase.from('restaurants').select(`${restaurantColumns},restaurant_owners(email)`).order('name')
+    request('/restaurants')
       .then(({ data, error: queryError }) => {
         if (!active) return
         setRestaurants(data ?? [])
@@ -32,13 +33,13 @@ function RestaurantManager() {
     setError('')
   }
 
-  async function mutate(query) {
+  async function mutate(path, options) {
     setError('')
     setBusy(true)
     try {
-      const { error: updateError } = await query
+      const { error: updateError } = await request(path, options)
       if (updateError) {
-        setError(updateError.code === '23505' ? 'Esse endereço já está em uso.' : 'Não foi possível concluir. Confira os dados e seu acesso.')
+        setError(updateError.message)
         return
       }
       setEditing(null)
@@ -50,13 +51,8 @@ function RestaurantManager() {
   function save(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    mutate(supabase.rpc('save_restaurant', {
-      target_id: editing.id ?? null,
-      restaurant_name: form.get('name'),
-      restaurant_slug: form.get('slug'),
-      restaurant_status: form.get('status'),
-      owner_email: form.get('email'),
-    }))
+    const path = editing.id ? `/restaurants/${editing.id}` : '/restaurants'
+    mutate(path, { method: editing.id ? 'PUT' : 'POST', body: Object.fromEntries(form) })
   }
 
   return <>
@@ -70,7 +66,7 @@ function RestaurantManager() {
         <ul className="admin-list restaurant-list">{restaurants.map(restaurant => <li key={restaurant.id}>
           <div className="admin-item">
             <strong>{restaurant.name}</strong>
-            <small>{restaurant.restaurant_owners?.email ?? 'Responsável legado'}</small>
+            <small>{restaurant.owner_email}</small>
             <small className="restaurant-links"><Link to={`/${restaurant.slug}`}>/{restaurant.slug}</Link> <Link to={`/${restaurant.slug}/admin`}>Painel do restaurante</Link></small>
           </div>
           <span className={restaurant.status === 'active' ? 'status published' : 'status'}>{restaurantStatuses[restaurant.status]}</span>
@@ -84,7 +80,10 @@ function RestaurantManager() {
         <label>Nome<input name="name" defaultValue={editing.name} required maxLength={120} /></label>
         <label>Endereço do cardápio<input name="slug" defaultValue={editing.slug} required maxLength={63}
           pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,62}" placeholder="restaurante-a" /></label>
-        <label>E-mail do responsável<input name="email" type="email" defaultValue={editing.restaurant_owners?.email ?? ''} required={!editing.id || !!editing.restaurant_owners} /></label>
+        <label>E-mail do responsável<input name="email" type="email" defaultValue={editing.owner_email} required maxLength={254} /></label>
+        <label>{editing.id ? 'Nova senha do responsável (opcional)' : 'Senha do responsável'}
+          <input name="password" type="password" autoComplete="new-password" required={!editing.id} minLength={8} maxLength={128} />
+        </label>
         <label>Situação<select name="status" defaultValue={editing.status}>
           {Object.entries(restaurantStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
@@ -101,7 +100,7 @@ function RestaurantManager() {
       {error && <p role="alert" className="error">{error}</p>}
       <div className="form-actions">
         <button className="button secondary" onClick={close} disabled={busy}>Cancelar</button>
-        <button className="button primary" disabled={busy} onClick={() => mutate(supabase.from('restaurants').delete().eq('id', deleting.id).select('id').single())}>
+        <button className="button primary" disabled={busy} onClick={() => mutate(`/restaurants/${deleting.id}`, { method: 'DELETE' })}>
           {busy ? 'Excluindo…' : 'Excluir restaurante'}
         </button>
       </div>
@@ -111,33 +110,21 @@ function RestaurantManager() {
 
 export default function Master() {
   const session = useSession()
-  const userId = session?.user.id
-  const [access, setAccess] = useState(null)
   const [logoutError, setLogoutError] = useState(false)
-  useEffect(() => {
-    setAccess(null)
-    if (!userId) return
-    let active = true
-    supabase.from('master_admins').select('user_id').eq('user_id', userId).maybeSingle()
-      .then(({ data, error }) => { if (active) setAccess({ userId, allowed: !!data, error }) })
-    return () => { active = false }
-  }, [userId])
 
   return <>
     <header className="site-header"><div className="wrap header-row">
       <Brand name="Amesa" to="/admin" caption="ADMINISTRAÇÃO" />
-      {userId && <button className="button secondary" onClick={async () => {
-        const { error } = await supabase.auth.signOut()
+      {session && <button className="button secondary" onClick={async () => {
+        const { error } = await signOut()
         setLogoutError(!!error)
       }}>Sair</button>}
     </div></header>
     <main className="wrap admin">
       {logoutError && <p className="error" role="alert">Não foi possível sair. Tente novamente.</p>}
-      {!supabase ? <div className="admin-card"><h1>Administração master</h1><p>Configure o Supabase para entrar no painel.</p></div>
-        : session === null ? <Login master />
-          : access?.userId !== userId || !access ? <p role="status">Verificando acesso…</p>
-            : access.error ? <p role="alert">Não foi possível verificar o acesso.</p>
-              : access.allowed ? <RestaurantManager key={userId} />
+      {session === null ? <Login master />
+          : session === undefined ? <p role="status">Verificando acesso…</p>
+              : session.role === 'master' ? <RestaurantManager key={session.id} />
                 : <p className="admin-card" role="alert">Sua conta não tem acesso master.</p>}
     </main>
   </>
