@@ -5,7 +5,9 @@ export const supabase = VITE_SUPABASE_URL && VITE_SUPABASE_PUBLISHABLE_KEY
   ? createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY)
   : null
 
-export const columns = 'id,name,description,category,price_cents,photo_url,published,featured,diameter_cm,glb_url,usdz_url,illustrative_model,sort_order'
+export const columns = 'id,name,description,category,price_cents,photo_url,photo_urls,published,featured,diameter_cm,glb_url,usdz_url,illustrative_model,sort_order'
+export const restaurantColumns = 'id,name,slug,status'
+export const restaurantStatuses = { active: 'Ativo', inactive: 'Inativo', suspended: 'Suspenso' }
 export const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 export const price = cents => money.format(cents / 100)
 export const categoryOrder = ['Entradas', 'Principais', 'Sobremesas', 'Bebidas']

@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ImageOff, Leaf, Minus, Plus, X } from 'lucide-react'
 
-export function Brand() {
-  return <Link className="brand" to="/" aria-label="Trattoria Oliva, cardápio">
+export function Brand({ name = 'Oliva', to = '/', caption = 'TRATTORIA ITALIANA' }) {
+  return <Link className="brand" to={to} aria-label={name}>
     <span className="brand-mark"><Leaf size={21} strokeWidth={1.5} /></span>
-    <span>Oliva<small>TRATTORIA ITALIANA</small></span>
+    <span>{name}<small>{caption}</small></span>
   </Link>
 }
 

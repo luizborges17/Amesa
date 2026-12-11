@@ -1,15 +1,16 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { ArrowRight, Box, ChefHat, Coffee, CookingPot, IceCreamCone, Plus, QrCode, ShoppingBag, Utensils } from 'lucide-react'
-import { categoryOrder, columns, demo, hasAR, price, supabase } from './data'
+import { useParams } from 'react-router-dom'
+import { categoryOrder, columns, demo, hasAR, price, restaurantColumns, supabase } from './data'
 import { Brand, Modal, Photo, Quantity } from './ui'
 
 const AR = lazy(() => import('./PlateAR'))
 const storageKey = 'oliva.selection.v1'
 const categoryIcons = { Entradas: ChefHat, Principais: CookingPot, Sobremesas: IceCreamCone, Bebidas: Coffee }
 
-function readSelection() {
+function readSelection(key) {
   try {
-    const value = JSON.parse(localStorage.getItem(storageKey))
+    const value = JSON.parse(localStorage.getItem(key))
     return Object.fromEntries(Object.entries(value ?? {}).filter(([, amount]) =>
       Number.isInteger(amount) && amount > 0 && amount <= 99))
   } catch {
@@ -17,8 +18,8 @@ function readSelection() {
   }
 }
 
-function ShareMenu() {
-  const link = import.meta.env.VITE_MENU_PUBLIC_URL || new URL('/', window.location.origin).href
+function ShareMenu({ path, name }) {
+  const link = new URL(path, import.meta.env.VITE_MENU_PUBLIC_URL || window.location.origin).href
   const [code, setCode] = useState('')
   const [error, setError] = useState(false)
   useEffect(() => {
@@ -30,25 +31,61 @@ function ShareMenu() {
   }, [link])
   return <div className="share-menu">
     <p>Aponte a câmera do celular para abrir o cardápio.</p>
-    {code && <img src={code} alt="QR code do cardápio da Oliva" width="224" height="224" />}
+    {code && <img src={code} alt={`QR code do cardápio de ${name}`} width="224" height="224" />}
     {error && <p role="alert">QR code indisponível.</p>}
     <a href={link}>{link}</a>
-    {code && <a className="button secondary" href={code} download="cardapio-oliva.png">Baixar QR code</a>}
+    {code && <a className="button secondary" href={code} download={`cardapio-${path.slice(1)}.png`}>Baixar QR code</a>}
   </div>
 }
 
 export default function Menu() {
+  const { slug = 'oliva' } = useParams()
+  return <RestaurantMenu key={slug.toLowerCase()} slug={slug.toLowerCase()} />
+}
+
+const demoRestaurant = { id: 'demo', slug: 'oliva', name: 'Trattoria Oliva' }
+
+function RestaurantMenu({ slug }) {
+  const [restaurant, setRestaurant] = useState(supabase ? null : slug === 'oliva' ? demoRestaurant : null)
+  const [unavailable, setUnavailable] = useState(!supabase && slug !== 'oliva')
+  const [error, setError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    supabase.from('restaurants').select(restaurantColumns).eq('slug', slug).eq('status', 'active').maybeSingle()
+      .then(({ data, error: queryError }) => {
+        if (!active) return
+        if (queryError) setError(true)
+        else if (!data) setUnavailable(true)
+        else setRestaurant(data)
+      })
+    return () => { active = false }
+  }, [slug, attempt])
+  if (error) return <p className="page-state" role="alert">Não foi possível abrir o cardápio. <button className="button secondary" onClick={() => { setError(false); setAttempt(n => n + 1) }}>Tentar novamente</button></p>
+  if (unavailable) return <p className="page-state" role="status">Cardápio indisponível.</p>
+  if (!restaurant) return <p className="page-state" role="status">Carregando restaurante…</p>
+  return <MenuContent key={restaurant.id} restaurant={restaurant} />
+}
+
+function MenuContent({ restaurant }) {
+  const path = `/${restaurant.slug}`
+  const legacy = restaurant.id === 'demo' || restaurant.id === '20000000-0000-4000-8000-000000000001'
+  const key = legacy ? storageKey : `${storageKey}.${restaurant.id}`
+  const brand = restaurant.slug === 'oliva' && restaurant.name === 'Trattoria Oliva'
+    ? { to: path }
+    : { to: path, name: restaurant.name, caption: 'CARDÁPIO' }
   const [dishes, setDishes] = useState(supabase ? null : demo)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [category, setCategory] = useState(null)
-  const [selection, setSelection] = useState(readSelection)
+  const [selection, setSelection] = useState(() => readSelection(key))
   const [modal, setModal] = useState(null)
 
   useEffect(() => {
     if (!supabase) return
     let active = true
-    supabase.from('dishes').select(columns).eq('published', true)
+    supabase.from('dishes').select(columns).eq('restaurant_id', restaurant.id).eq('published', true)
       .order('sort_order').order('name').then(({ data, error: queryError }) => {
         if (!active) return
         if (queryError) setError(true)
@@ -59,11 +96,11 @@ export default function Menu() {
         }
       })
     return () => { active = false }
-  }, [attempt])
+  }, [attempt, restaurant.id])
 
   useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(selection)) } catch { /* A seleção continua disponível na sessão. */ }
-  }, [selection])
+    try { localStorage.setItem(key, JSON.stringify(selection)) } catch { /* A seleção continua disponível na sessão. */ }
+  }, [selection, key])
 
   function change(id, delta) {
     setSelection(previous => {
@@ -88,7 +125,7 @@ export default function Menu() {
   return <>
     <header className="site-header">
       <div className="wrap header-row">
-        <Brand />
+        <Brand {...brand} />
         <div className="header-actions">
           <button className="icon-button" type="button" aria-label="QR code do cardápio" onClick={() => setModal('qr')}><QrCode size={20} /></button>
           <button className="button cart-button" type="button" onClick={() => setModal('selection')}>
@@ -135,6 +172,10 @@ export default function Menu() {
               <span className="dish-category">{dish.category}</span>
               <h3>{dish.name}</h3>
               <p>{dish.description}</p>
+              {!!dish.photo_urls?.length && <details className="dish-gallery">
+                <summary>Mais fotos</summary>
+                <div>{dish.photo_urls.map(url => <img key={url} src={url} alt={`Outro ângulo de ${dish.name}`} loading="lazy" />)}</div>
+              </details>}
               <div className="dish-bottom">
                 <strong>{price(dish.price_cents)}</strong>
                 {selection[dish.id] ? <Quantity dish={dish} amount={selection[dish.id]} change={change} /> :
@@ -145,13 +186,13 @@ export default function Menu() {
         </div>
       </section>
     </main>
-    <footer className="wrap site-footer"><Brand /></footer>
+    <footer className="wrap site-footer"><Brand {...brand} /></footer>
     {count > 0 && <div className="selection-bar">
       <button type="button" className="button primary" onClick={() => setModal('selection')}>
         <ShoppingBag size={18} /> Ver seleção <span>{count} {count === 1 ? 'item' : 'itens'}</span><strong>{price(total)}</strong>
       </button>
     </div>}
-    {modal === 'qr' && <Modal title="QR code do cardápio" onClose={() => setModal(null)}><ShareMenu /></Modal>}
+    {modal === 'qr' && <Modal title="QR code do cardápio" onClose={() => setModal(null)}><ShareMenu path={path} name={restaurant.name} /></Modal>}
     {modal === 'selection' && <Modal title="Minha seleção" onClose={() => setModal(null)}>
       {count ? <>
         <p>Mostre este resumo ao garçom para fazer o pedido.</p>

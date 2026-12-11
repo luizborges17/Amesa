@@ -1,6 +1,6 @@
 # Amesa — Trattoria Oliva
 
-Cardápio digital de um restaurante, em português do Brasil, com React, Vite, Supabase e model-viewer. A seleção fica no navegador e o cliente mostra o resumo ao garçom.
+Plataforma de cardápios para vários restaurantes, em português do Brasil, com React, Vite, Supabase e model-viewer. A seleção de cada restaurante fica no navegador e o cliente mostra o resumo ao garçom.
 
 ## Rodar localmente
 
@@ -15,25 +15,32 @@ Acesse `http://localhost:5173/`. Com as variáveis do Supabase vazias, o cardáp
 
 ## Habilitar o Supabase e o painel
 
-1. Crie um projeto Supabase. No SQL Editor, execute [a migração](supabase/migrations/202612090001_cardapio.sql) uma vez e depois o [seed](supabase/seed.sql). O seed inclui cinco pratos publicados e um rascunho.
-2. Em **Authentication → Users**, crie um usuário confirmado com e-mail e senha. Copie o UUID do usuário e autorize-o no SQL Editor:
+1. No SQL Editor do Supabase, aplique a [migração inicial](supabase/migrations/202612090001_cardapio.sql) e depois a [migração de restaurantes](supabase/migrations/202612110001_restaurantes.sql). Se a inicial já foi aplicada, execute apenas a nova. Os pratos existentes passam para `/oliva` e os administradores anteriores mantêm acesso apenas a esse cardápio até o master cadastrar um responsável para ele. O [seed opcional](supabase/seed.sql) insere cinco pratos publicados e um rascunho.
+2. Em **Authentication → Users**, crie ou reutilize sua conta confirmada com e-mail e senha. Copie seu UUID e autorize a conta como master no SQL Editor.
 
    ```sql
-   insert into public.menu_admins (user_id)
+   insert into public.master_admins (user_id)
    values ('UUID-DO-USUARIO')
    on conflict do nothing;
    ```
 
 3. Copie [.env.example](.env.example) para `.env.local`. Informe a URL do projeto em `VITE_SUPABASE_URL` e a chave pública (publishable ou anon legada) em `VITE_SUPABASE_PUBLISHABLE_KEY`. Use somente a chave pública no Vite. Reinicie o servidor.
-4. Acesse `http://localhost:5173/admin` e entre com a conta criada. Cadastre um prato, salve como oculto e publique-o. Recarregue o cardápio em uma janela anônima para conferir a mudança. Experimente editar, ocultar e excluir o item pelo painel.
+4. Em **Authentication → URL Configuration**, adicione os retornos dos painéis de cada restaurante. Para desenvolvimento, use `http://localhost:5173/*/admin`. Para o domínio indicado, use `https://amesa.lfborgesrp1.workers.dev/*/admin`. Mantenha o login por e-mail e cadastro habilitados para o primeiro acesso dos responsáveis. Configure SMTP para enviar links a endereços de clientes e mantenha os templates de e-mail com `{{ .ConfirmationURL }}`. [Login por link do Supabase](https://supabase.com/docs/guides/auth/auth-email-passwordless).
+5. Entre em `http://localhost:5173/admin` com sua conta master. Escolha **Cadastrar restaurante** e informe nome, caminho e e-mail do responsável. Por exemplo, o caminho `restaurante-a` abre o cardápio em `/restaurante-a` e o painel em `/restaurante-a/admin`. Compartilhe a URL do painel com o responsável, que entra por um link enviado ao e-mail cadastrado.
 
-A política pública só retorna pratos publicados. Usuários autenticados consultam a própria autorização e somente integrantes de `menu_admins` podem listar rascunhos e alterar pratos. Remover o registro desse usuário de `menu_admins` revoga o acesso administrativo no banco. [Documentação de RLS do Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security).
+Use **Editar** no painel master para mudar o responsável ou a situação. Inativar ou suspender retira o cardápio do ar e bloqueia a edição pelo responsável. Reativar retoma a publicação anterior. Excluir o restaurante apaga seu cardápio, incluindo os rascunhos. Alterar o caminho exige atualizar os QR codes impressos.
 
-O painel aceita caminhos de arquivos da aplicação, como `/fotos/carbonara.webp`, e links de arquivos hospedados. Configure a foto e os modelos com URLs HTTPS acessíveis pelos dispositivos quando usar hospedagem externa. Se os arquivos estiverem em outro domínio, habilite CORS para a origem do cardápio.
+O visitante só lê pratos publicados de restaurantes ativos. O responsável confirmado lê e altera somente o cardápio atribuído a ele. Para testar, cadastre dois restaurantes com responsáveis diferentes e use perfis de navegador separados. Confira que cada responsável só edita o seu cardápio, que a conta master gerencia os restaurantes em `/admin` e que a suspensão retira o cardápio da página pública. [RLS do Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security).
+
+## Fotos e realidade aumentada
+
+No cadastro de um prato, envie uma foto de capa e até 16 fotos adicionais em JPEG, PNG ou WebP. As fotos adicionais aparecem em **Mais fotos** e também servem como referência para fotogrametria. Para publicar RA, produza o modelo em uma ferramenta externa, envie GLB para Android e USDZ para iPhone e informe o diâmetro real. O painel guarda as fotos e publica os modelos enviados. A conversão automática de fotos em 3D não faz parte desta versão.
+
+Os arquivos enviados podem ter até 20 MB cada. A mídia do cardápio está em um bucket público para acesso pelos visualizadores de RA. Arquivos já enviados podem continuar acessíveis por link direto após ocultar um prato, suspender ou excluir um restaurante. A remoção definitiva de arquivos órfãos é feita pelo painel de Storage do Supabase. Também é possível informar links HTTPS externos ou caminhos da aplicação, como `/fotos/carbonara.webp`. [Buckets do Supabase](https://supabase.com/docs/guides/storage/buckets/fundamentals).
 
 ## QR code e hospedagem
 
-Publique `dist/` em um host estático HTTPS com fallback de rotas para `index.html`, inclusive em `/admin`. Defina `VITE_MENU_PUBLIC_URL` com a URL pública antes do build, ou deixe vazia para o QR apontar para a origem atual. No cabeçalho, abra **QR code do cardápio** e baixe o PNG para imprimir. Escaneie a impressão com outro celular para confirmar que abre a URL pública.
+Publique `dist/` em um host estático HTTPS com fallback de rotas para `index.html`. No Cloudflare Workers, configure `assets.directory = "./dist"` e `assets.not_found_handling = "single-page-application"` para que as rotas abram diretamente. Defina `VITE_MENU_PUBLIC_URL` com a origem pública antes do build ou deixe vazia para usar a origem atual. No cabeçalho de cada cardápio, abra **QR code do cardápio** e baixe o PNG do endereço daquele restaurante. [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/).
 
 ## Testar a escala da carbonara
 

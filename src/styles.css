@@ -15,7 +15,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 280px; }
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
@@ -117,7 +117,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .dish-form legend { padding-inline: 5px; font-weight: 750; }
 .dish-form .full { grid-column: 1 / -1; }
 label { display: grid; gap: 5px; font-size: .88rem; font-weight: 700; }
-input:not([type='checkbox']), textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #cfc5b6; border-radius: 7px; color: var(--ink); background: white; }
+input:not([type='checkbox']), textarea, select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #cfc5b6; border-radius: 7px; color: var(--ink); background: white; }
 textarea { resize: vertical; }
 .check { display: flex; align-items: center; align-self: center; gap: 7px; min-height: 35px; }
 .check input { width: 17px; height: 17px; accent-color: var(--olive); }
@@ -132,6 +132,14 @@ textarea { resize: vertical; }
 .danger-text, .error, .dialog-inner p.error { color: #9b3729; }
 .error { margin-block: 9px; }
 .page-state { padding: 25px 12px; text-align: center; color: var(--muted); }
+.restaurant-list li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.admin-item .restaurant-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.media-row { display: flex; align-items: center; gap: 8px; }
+.media-row img { width: 64px; height: 48px; border-radius: 7px; }
+.dish-gallery { font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
+.dish-gallery summary { cursor: pointer; }
+.dish-gallery div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.dish-gallery img { aspect-ratio: 1; border-radius: 5px; }
 
 @media (max-width: 840px) {
   .dish-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -162,6 +170,8 @@ textarea { resize: vertical; }
   .admin-heading { align-items: flex-start; flex-direction: column; }
   .admin-list li { grid-template-columns: 48px 1fr auto; gap: 8px; }
   .admin-actions { grid-column: 2 / -1; }
+  .restaurant-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .restaurant-list .admin-actions { grid-column: 1 / -1; }
   .admin-thumb { height: 45px; }
   .dialog-inner { padding: 15px; }
 }
